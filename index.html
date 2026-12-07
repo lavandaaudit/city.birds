@@ -5,6 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Ibonarium UA | Ukraine Bird Radar Pro</title>
+    <link rel="icon"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23050608'/%3E%3Cpath d='M12 3C7.6 3 4 6.6 4 11c0 2.8 2.2 5 5 5s5-2.2 5-5c0-4.4-1.5-8-2-8z' fill='none' stroke='%23ff9800' stroke-width='1.8'/%3E%3Cpath d='M14 12l6 3-6 3' fill='none' stroke='%23ff9800' stroke-width='1.8'/%3E%3C/svg%3E">
     <meta name="description"
         content="Науковий моніторинг орнітофауни України в реальному часі. Агрегація даних iNaturalist, GBIF та Bird Radar.">
     <link
@@ -445,44 +447,6 @@
         }
 
         /* iNat Intelligence panel */
-        .inat-observer {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 10px;
-            background: rgba(255, 255, 255, 0.02);
-            border-radius: 10px;
-            border: 1px solid var(--border);
-            margin-bottom: 7px;
-        }
-
-        .inat-observer-img {
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
-            border: 1px solid var(--c-inat);
-            object-fit: cover;
-        }
-
-        .inat-observer-info {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .inat-observer-name {
-            font-size: 0.75rem;
-            font-weight: 700;
-            color: var(--text);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .inat-observer-count {
-            font-size: 0.6rem;
-            color: var(--c-inat);
-        }
-
         .inat-sp-item {
             display: flex;
             justify-content: space-between;
@@ -634,12 +598,24 @@
                 width: 100%;
             }
         }
+
+        .attr {
+            font-size: 0.55rem;
+            color: var(--text-dim);
+            align-self: center;
+            padding: 0 6px;
+            white-space: nowrap;
+        }
+
+        .attr a {
+            color: var(--text-dim);
+        }
     </style>
 </head>
 
 <body>
     <header>
-        <a href="https://lavandaaudit.github.io/test2/" target="_blank" class="logo"
+        <a href="https://lavandaaudit.github.io/Irpin.city.birds/" target="_blank" class="logo"
             style="text-decoration: none; color: inherit; cursor: pointer;">
             <div class="logo-box">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff9800" stroke-width="3">
@@ -648,7 +624,7 @@
                 </svg>
             </div>
             <div class="logo-txt">
-                <span class="logo-main">Ibonarium СDLL</span>
+                <span class="logo-main">Ibonarium UA</span>
                 <span class="logo-sub">ukraine.bird.radar</span>
             </div>
         </a>
@@ -767,8 +743,12 @@
             <button class="btn active" data-time="1m">МІСЯЦЬ</button>
             <button class="btn" data-time="12m">РІК</button>
             <div style="width: 1px; background: var(--border); margin: 0 4px;"></div>
+            <button class="btn" id="btn-layer">СУПУТНИК</button>
+            <div style="width: 1px; background: var(--border); margin: 0 4px;"></div>
             <button class="btn" onclick="state.map.zoomIn()" style="font-weight:700; width:45px;">+</button>
             <button class="btn" onclick="state.map.zoomOut()" style="font-weight:700; width:45px;">-</button>
+            <span class="attr">Карти: <a href="https://www.esri.com/en-us/home" target="_blank"
+                    rel="noopener">Esri</a> · HERE · Garmin · NOAA · USGS</span>
         </div>
     </main>
 
@@ -790,9 +770,95 @@
             'EN': '#ef4444', 'CR': '#b91c1c', 'Normal': '#ff9800'
         };
 
+        // ─── Утиліти: безпека та мертві залежності ───
+
+        // HTML-екранування даних із зовнішніх API (захист від XSS)
+        function esc(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+                ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        // Локальний SVG-плейсхолдер — via.placeholder.com мертвий
+        function PH(t) {
+            return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+                `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"><rect width="150" height="150" fill="#0b0e12"/><circle cx="75" cy="64" r="25" fill="none" stroke="#3a4149" stroke-width="3"/><path d="M44 104 Q75 86 106 104" fill="none" stroke="#3a4149" stroke-width="3"/><text x="75" y="138" font-family="sans-serif" font-size="14" fill="#586069" text-anchor="middle">${t}</text></svg>`
+            );
+        }
+
+        // Нормалізація статусів IUCN (iNat повертає і 'LC', і 'least_concern')
+        const IUCN_MAP = {
+            least_concern: 'LC', near_threatened: 'NT', vulnerable: 'VU', endangered: 'EN',
+            critically_endangered: 'CR', extinct: 'EX', extinct_in_the_wild: 'EW', data_deficient: 'DD'
+        };
+
+        function normIucn(s) {
+            if (!s) return 'LC';
+            const k = String(s).toLowerCase();
+            if (IUCN_MAP[k]) return IUCN_MAP[k];
+            const c = k.substring(0, 2).toUpperCase();
+            return ['LC', 'NT', 'VU', 'EN', 'CR', 'EX', 'EW', 'DD'].includes(c) ? c : 'LC';
+        }
+
+        async function wikiSummary(lang, title) {
+            if (!title) return null;
+            const r = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+            const j = await r.json();
+            return (j && j.extract && j.type !== 'https://mediawiki.org/wiki/HyperSwitch/errors/not_found') ? j : null;
+        }
+
+        async function wikiSearch(lang, query) {
+            const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=1&format=json&origin=*`);
+            const j = await r.json();
+            const hit = j && j.query && j.query.search && j.query.search[0];
+            return hit ? hit.title : null;
+        }
+
         function init() {
             state.map = L.map('map', { zoomControl: false, attributionControl: false }).setView([48.3794, 31.1656], 6);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(state.map);
+
+            // Безкоштовні базові карти БЕЗ ключів і вотермарок (Esri ArcGIS Online,
+            // вільне використання з атрибуцією):
+            // 1) World Dark Gray Base + Reference — нативно темна база з підписами;
+            // 2) World Imagery — супутник.
+            // tile.openstreetmap.org — волонтерські сервери, блокують github.io (403);
+            // CARTO basemaps тепер вимагають API-ключ і ставлять вотермарку "API KEY REQUIRED".
+            state.baseTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                maxNativeZoom: 16,
+                attribution: 'Tiles &copy; Esri — Source: Esri, HERE, Garmin, FAO, NOAA, USGS'
+            });
+            state.baseLabels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                maxNativeZoom: 16
+            });
+            state.base = L.layerGroup([state.baseTiles, state.baseLabels]);
+            state.sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics'
+            });
+            state.base.addTo(state.map);
+
+            const btnLayer = document.getElementById('btn-layer');
+            btnLayer.onclick = function () {
+                if (state.map.hasLayer(state.sat)) {
+                    state.map.removeLayer(state.sat);
+                    state.base.addTo(state.map);
+                    this.textContent = 'СУПУТНИК';
+                } else {
+                    state.map.removeLayer(state.base);
+                    state.sat.addTo(state.map);
+                    this.textContent = 'КАРТА';
+                }
+            };
+
+            // Автоматичний резерв: якщо базові тайли раптом закрито (блок/квота) —
+            // самі перемикаємось на супутник, карта не лишається порожньою.
+            let tileFails = 0;
+            state.baseTiles.on('tileerror', () => {
+                tileFails++;
+                if (tileFails >= 8 && !state.map.hasLayer(state.sat)) btnLayer.click();
+            });
+            state.baseTiles.on('tileload', () => { tileFails = 0; });
 
             if (typeof L.heatLayer === 'function') {
                 state.heatmap = L.heatLayer([], { radius: 25, blur: 15, maxZoom: 10, gradient: { 0.4: 'cyan', 0.6: 'lime', 1: 'yellow' } }).addTo(state.map);
@@ -812,7 +878,7 @@
                                     state.selectedRegion = layer;
                                     layer.setStyle({ color: 'var(--accent)', weight: 3, fillColor: 'var(--accent)', fillOpacity: 0.4 });
                                     state.map.fitBounds(layer.getBounds(), { padding: [50, 50] });
-                                    state.regionName = feature.properties.name || "Область";
+                                    state.regionName = feature.properties['name:uk'] || feature.properties.name || "Область";
                                     document.getElementById('selected-region-name').innerText = state.regionName;
                                     const b = layer.getBounds();
                                     state.bounds = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
@@ -821,7 +887,8 @@
                             });
                         }
                     }).addTo(state.map);
-                });
+                })
+                .catch(err => console.warn('Межі областей не завантажено:', err));
 
             refresh();
             fetchWeather();
@@ -868,24 +935,25 @@
                 const d1Iso = d1.toISOString().split('T')[0];
                 const nowIso = now.toISOString().split('T')[0];
 
-                const inatBase = `https://api.inaturalist.org/v1/observations?taxon_id=3&place_id=8860&d1=${d1Iso}&order=desc&order_by=created_at&per_page=200`;
+                // locale=uk — українські назви видів замість англійських
+                const inatBase = `https://api.inaturalist.org/v1/observations?taxon_id=3&place_id=8860&d1=${d1Iso}&order=desc&order_by=created_at&per_page=200&locale=uk`;
                 const gbifLimit = (state.timePeriod === '1m') ? 400 : 1000;
-                const gbifUrl = `https://api.gbif.org/v1/occurrence/search?taxonKey=212&country=UA&eventDate=${d1Iso},${nowIso}&limit=${gbifLimit}`;
+                const gbifUrl = `https://api.gbif.org/v1/occurrence/search?taxonKey=212&country=UA&eventDate=${d1Iso},${nowIso}&limit=${gbifLimit}&lang=uk`;
 
-                // Parallel: iNat pages 1+2+3 + GBIF
+                // Parallel: iNat pages 1+2 (+3+4 для 12m) + GBIF.
+                // Promise.allSettled — збій одного API не ламає всю панель.
                 const requests = [
-                    fetch(`${inatBase}&page=1`).then(r => r.json()),
-                    fetch(`${inatBase}&page=2`).then(r => r.json()),
-                    fetch(gbifUrl).then(r => r.json()),
+                    fetch(`${inatBase}&page=1`),
+                    fetch(`${inatBase}&page=2`),
+                    fetch(gbifUrl)
                 ];
-                // For 12m — also fetch pages 3 and 4 for denser data
                 if (state.timePeriod === '12m') {
-                    requests.push(fetch(`${inatBase}&page=3`).then(r => r.json()));
-                    requests.push(fetch(`${inatBase}&page=4`).then(r => r.json()));
+                    requests.push(fetch(`${inatBase}&page=3`), fetch(`${inatBase}&page=4`));
                 }
 
-                const results = await Promise.all(requests);
-                const [r1, r2, rGBIF, r3, r4] = results;
+                const settled = await Promise.allSettled(requests.map(p => p.then(r => r.json())));
+                const get = i => (settled[i] && settled[i].status === 'fulfilled') ? settled[i].value : {};
+                const r1 = get(0), r2 = get(1), rGBIF = get(2), r3 = get(3), r4 = get(4);
 
                 const processInat = (res) => (res && res.results ? res.results : []).map(o => ({
                     id: 'inat-' + o.id,
@@ -895,10 +963,10 @@
                     order: o.taxon ? o.taxon.iconic_taxon_name : 'Aves',
                     lat: o.location ? parseFloat(o.location.split(',')[0]) : 0,
                     lng: o.location ? parseFloat(o.location.split(',')[1]) : 0,
-                    img: (o.photos && o.photos[0]) ? o.photos[0].url.replace('square', 'medium') : 'https://via.placeholder.com/150/111/fff?text=iNat',
+                    img: (o.photos && o.photos[0]) ? o.photos[0].url.replace('square', 'medium') : PH('iNat'),
                     loc: o.place_guess || 'Україна',
                     src: 'iNaturalist',
-                    iucn: o.taxon && o.taxon.conservation_status ? o.taxon.conservation_status.status : 'LC',
+                    iucn: normIucn(o.taxon && o.taxon.conservation_status ? o.taxon.conservation_status.status : ''),
                     user: o.user ? o.user.login : '—',
                     date: o.observed_on || '',
                     qualityGrade: o.quality_grade || ''
@@ -911,7 +979,7 @@
                     order: o.order || 'Passeriformes',
                     lat: o.decimalLatitude || 0,
                     lng: o.decimalLongitude || 0,
-                    img: (o.media && o.media[0]) ? o.media[0].identifier : 'https://via.placeholder.com/150/111/fff?text=GBIF',
+                    img: (o.media && o.media[0]) ? o.media[0].identifier : PH('GBIF'),
                     loc: o.stateProvince || o.locality || 'Україна',
                     src: 'GBIF Node',
                     iucn: 'LC',
@@ -926,12 +994,6 @@
                     ...processInat(r4 || {}),
                     ...gbifData
                 ];
-
-                // Update iNat totals counter from first response
-                if (r1 && r1.total_results) {
-                    const tot = r1.total_results;
-                    document.getElementById('c-inat-obs').innerText = tot >= 1000 ? (tot / 1000).toFixed(1) + 'k' : tot;
-                }
 
                 const b = state.bounds;
                 const filtered = all.filter(o => o.lat !== 0 && o.lat > b[0] && o.lat < b[2] && o.lng > b[1] && o.lng < b[3]);
@@ -953,11 +1015,10 @@
         // ═══ iNat Intelligence: species_counts + observers ═══
         async function fetchInatIntelligence() {
             try {
-                const [scRes, obRes, cntRes] = await Promise.all([
-                    fetch('https://api.inaturalist.org/v1/observations/species_counts?taxon_id=3&place_id=8860&per_page=12').then(r => r.json()),
-                    fetch('https://api.inaturalist.org/v1/observations/observers?taxon_id=3&place_id=8860&per_page=6').then(r => r.json()),
+                const [scRes, cntRes] = await Promise.all([
+                    fetch('https://api.inaturalist.org/v1/observations/species_counts?taxon_id=3&place_id=8860&per_page=12&locale=uk').then(r => r.json()),
                     // Dedicated count query — per_page=1 gets total_results = all bird obs in UA
-                    fetch('https://api.inaturalist.org/v1/observations?taxon_id=3&place_id=8860&per_page=1').then(r => r.json())
+                    fetch('https://api.inaturalist.org/v1/observations?taxon_id=3&place_id=8860&per_page=1&locale=uk').then(r => r.json())
                 ]);
 
                 // Total observations (UA all time)
@@ -980,7 +1041,7 @@
                     const maxSc = spList[0].count || 1;
                     scEl.innerHTML = spList.map((s, i) => `
                         <div class="inat-sp-item">
-                            <span class="inat-sp-name">${i + 1}. ${s.taxon.preferred_common_name || s.taxon.name}</span>
+                            <span class="inat-sp-name">${i + 1}. ${esc(s.taxon.preferred_common_name || s.taxon.name)}</span>
                             <span class="inat-sp-count">${s.count}</span>
                         </div>
                         <div class="a-bar" style="margin-bottom:6px;"><div class="a-fill" style="width:${s.count / maxSc * 100}%; background:var(--c-inat);"></div></div>
@@ -1008,7 +1069,8 @@
 
             document.getElementById('c-total').innerText = state.data.length;
 
-            state.data.forEach(d => {
+            const MAX_CARDS = 50;
+            state.data.slice(0, MAX_CARDS).forEach(d => {
                 const color = TAXA_COLORS[d.iucn] || TAXA_COLORS.Normal;
                 const isRare = ['VU', 'EN', 'CR'].includes(d.iucn);
 
@@ -1027,21 +1089,28 @@
                 card.className = 'card';
                 card.innerHTML = `
                     <div style="position:relative;">
-                        <img src="${d.img}" class="card-img" onerror="this.src='https://via.placeholder.com/50/111/fff?text=BIO'">
+                        <img src="${d.img}" class="card-img" onerror="this.onerror=null;this.src=PH('BIO')">
                         ${isRare ? '<div style="position:absolute; top:-5px; right:-5px; width:10px; height:10px; background:var(--c-red); border-radius:50%; border:2px solid var(--bg);"></div>' : ''}
                     </div>
                     <div class="card-info">
-                        <div class="card-name">${d.name}</div>
+                        <div class="card-name">${esc(d.name)}</div>
                         <div class="card-meta">
-                            <span style="color:${color}">●</span> ${d.loc}
-                            <span class="tag">${d.src}</span>
-                            ${d.iucn !== 'LC' ? `<span class="tag" style="color:${color}">${d.iucn}</span>` : ''}
+                            <span style="color:${color}">●</span> ${esc(d.loc)}
+                            <span class="tag">${esc(d.src)}</span>
+                            ${d.iucn !== 'LC' ? `<span class="tag" style="color:${color}">${esc(d.iucn)}</span>` : ''}
                         </div>
-                        ${d.date ? `<div class="card-meta" style="margin-top:2px; font-size:0.6rem;">📅 ${d.date}${d.user !== '—' ? ` · 👤 ${d.user}` : ''}</div>` : ''}
+                        ${d.date ? `<div class="card-meta" style="margin-top:2px; font-size:0.6rem;">📅 ${esc(d.date)}${d.user !== '—' ? ` · 👤 ${esc(d.user)}` : ''}</div>` : ''}
                     </div>`;
                 card.onclick = () => { state.map.flyTo([d.lat, d.lng], 11); openDive(d); };
                 feed.appendChild(card);
             });
+
+            if (state.data.length > MAX_CARDS) {
+                const more = document.createElement('div');
+                more.style = 'text-align:center; color:var(--text-dim); font-size:0.65rem; padding:6px 0;';
+                more.textContent = `Показано перші ${MAX_CARDS} з ${state.data.length} — уся вибірка врахована у статистиці`;
+                feed.appendChild(more);
+            }
 
             updateStats(state.data);
         }
@@ -1053,27 +1122,43 @@
             document.getElementById('dive-sci').innerText = d.sci;
             document.getElementById('dive-text').innerText = 'Завантаження наукової довідки...';
             document.getElementById('dive-badges').innerHTML = `
-                <span class="badge ${['VU', 'EN', 'CR'].includes(d.iucn) ? 'badge-red' : 'badge-trans'}">IUCN: ${d.iucn}</span>
-                <span class="badge badge-inat">${d.src}</span>
+                <span class="badge ${['VU', 'EN', 'CR'].includes(d.iucn) ? 'badge-red' : 'badge-trans'}">IUCN: ${esc(d.iucn)}</span>
+                <span class="badge badge-inat">${esc(d.src)}</span>
             `;
             p.classList.add('active');
 
             try {
-                let w = await fetch(`https://uk.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(d.name.split(' (')[0])}`);
-                let j = await w.json();
-                if (j.extract) {
+                // 1) Укр. Вікіпедія за українською назвою (тепер locale=uk їх дає)
+                let j = await wikiSummary('uk', d.name.split(' (')[0]);
+                // 2) Пошук в укр. Вікіпедії за науковою назвою
+                if (!j && d.sci) {
+                    const t = await wikiSearch('uk', d.sci);
+                    if (t) j = await wikiSummary('uk', t);
+                }
+                if (j) {
                     document.getElementById('dive-text').innerText = j.extract;
-                } else {
-                    let en = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(d.sci)}`);
-                    let ej = await en.json();
-                    if (ej.extract) {
-                        const tr = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=uk&dt=t&q=${encodeURIComponent(ej.extract.substring(0, 500))}`);
-                        const tj = await tr.json();
-                        document.getElementById('dive-text').innerText = tj[0].map(x => x[0]).join('');
-                        document.getElementById('dive-badges').innerHTML += `<span class="badge badge-trans">UA AI SYNC</span>`;
+                } else if (d.sci) {
+                    // 3) Англ. Вікіпедія за науковою назвою + переклад
+                    const ej = await wikiSummary('en', d.sci);
+                    if (ej) {
+                        let ua = '';
+                        try {
+                            const tr = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=uk&dt=t&q=${encodeURIComponent(ej.extract.substring(0, 500))}`);
+                            const tj = await tr.json();
+                            ua = tj[0].map(x => x[0]).join('');
+                        } catch (e) { ua = ''; }
+                        if (ua) {
+                            document.getElementById('dive-text').innerText = ua;
+                            document.getElementById('dive-badges').innerHTML += `<span class="badge badge-trans">UA AI SYNC</span>`;
+                        } else {
+                            document.getElementById('dive-text').innerText = ej.extract;
+                            document.getElementById('dive-badges').innerHTML += `<span class="badge badge-trans">EN SOURCE</span>`;
+                        }
                     } else {
                         document.getElementById('dive-text').innerText = 'Наукові дані для цього виду наразі синхронізуються.';
                     }
+                } else {
+                    document.getElementById('dive-text').innerText = 'Наукові дані для цього виду наразі синхронізуються.';
                 }
             } catch (e) {
                 document.getElementById('dive-text').innerText = 'Вузол знань тимчасово недоступний.';
@@ -1082,7 +1167,7 @@
             const ab = document.getElementById('dive-audio-box');
             if (d.sci) {
                 try {
-                    const xr = await fetch(`https://www.xeno-canto.org/api/2/recordings?query=${encodeURIComponent(d.sci)}`);
+                    const xr = await fetch(`https://www.xeno-canto.org/api/2/recordings?query=${encodeURIComponent('species:"' + d.sci + '"')}`);
                     const xj = await xr.json();
                     if (xj.recordings && xj.recordings.length > 0) {
                         document.getElementById('dive-audio').src = xj.recordings[0].file;
@@ -1107,19 +1192,22 @@
             const grid = document.getElementById('weather-grid');
             grid.innerHTML = '';
             try {
-                for (let city of cities) {
-                    const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current_weather=true`);
-                    const data = await res.json();
-                    const cw = data.current_weather;
+                // Паралельні запити замість послідовних — швидше у ~4 рази
+                const results = await Promise.allSettled(cities.map(c =>
+                    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current_weather=true`).then(r => r.json())
+                ));
+                results.forEach((res, i) => {
+                    if (res.status !== 'fulfilled' || !res.value.current_weather) return;
+                    const cw = res.value.current_weather;
                     const el = document.createElement('div');
                     el.style = "background:rgba(255,255,255,0.03); padding:8px; border-radius:10px; border:1px solid var(--border);";
                     el.innerHTML = `
-                        <div style="font-size:0.6rem; color:var(--text-dim);">${city.name}</div>
-                        <div style="font-size:0.9rem; font-weight:700;">${cw.temperature}°C</div>
-                        <div style="font-size:0.5rem; color:var(--accent);">${cw.windspeed} km/h 💨</div>
+                        <div style="font-size:0.6rem; color:var(--text-dim);">${esc(cities[i].name)}</div>
+                        <div style="font-size:0.9rem; font-weight:700;">${esc(cw.temperature)}°C</div>
+                        <div style="font-size:0.5rem; color:var(--accent);">${esc(cw.windspeed)} km/h 💨</div>
                     `;
                     grid.appendChild(el);
-                }
+                });
             } catch (e) { console.error('Weather Sync Error', e); }
         }
 
@@ -1141,7 +1229,7 @@
             rareSpotted.slice(0, 3).forEach(r => {
                 const a = document.createElement('div');
                 a.style = "background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); padding:8px; border-radius:10px; margin-bottom:6px; font-size:0.7rem; cursor:pointer;";
-                a.innerHTML = `⚠️ <b>${r.name}</b> (${r.iucn})<br><span style="font-size:0.6rem; color:var(--text-dim);">${r.loc}</span>`;
+                a.innerHTML = `⚠️ <b>${esc(r.name)}</b> (${esc(r.iucn)})<br><span style="font-size:0.6rem; color:var(--text-dim);">${esc(r.loc)}</span>`;
                 a.onclick = () => { state.map.flyTo([r.lat, r.lng], 12); openDive(r); };
                 redAlerts.appendChild(a);
             });
@@ -1149,13 +1237,13 @@
 
             const topHotspots = Object.entries(clusters).sort((a, b) => b[1] - a[1]).slice(0, 3);
             document.getElementById('stat-hotspots').innerHTML = topHotspots.map(([k, c]) => `
-                <div class="a-row"><span>Вузол ${k}</span><span>${c} obs</span></div>
+                <div class="a-row"><span>Вузол ${esc(k)}</span><span>${c} obs</span></div>
                 <div class="a-bar"><div class="a-fill" style="width:${Math.min(c * 5, 100)}%; background:yellow"></div></div>
             `).join('');
 
             const top = Object.entries(speciesCount).sort((a, b) => b[1] - a[1]).slice(0, 4);
             document.getElementById('stat-sp').innerHTML = top.map(([n, c]) => `
-                <div class="a-row"><span>${n}</span><span>${c}</span></div>
+                <div class="a-row"><span>${esc(n)}</span><span>${c}</span></div>
                 <div class="a-bar"><div class="a-fill" style="width:${c / data.length * 100}%; background:var(--c-birds)"></div></div>
             `).join('');
 
@@ -1167,7 +1255,7 @@
             const topOrders = Object.entries(orderCount).sort((a, b) => b[1] - a[1]).slice(0, 6);
             document.getElementById('stat-taxa').innerHTML = topOrders.map(([n, c]) => `
                 <div style="background:rgba(255,255,255,0.03); padding:7px 10px; border-radius:8px; border:1px solid var(--border); display:flex; flex-direction:column; justify-content:center;">
-                    <div style="font-size:0.5rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px;">${n}</div>
+                    <div style="font-size:0.5rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px;">${esc(n)}</div>
                     <div style="font-weight:700; color:var(--text); font-family:'JetBrains Mono'; font-size:0.9rem;">${c}</div>
                 </div>
             `).join('');
@@ -1175,16 +1263,20 @@
             const srcCount = {};
             data.forEach(d => srcCount[d.src] = (srcCount[d.src] || 0) + 1);
             document.getElementById('stat-src').innerHTML = Object.entries(srcCount).map(([n, c]) => `
-                <div class="a-row"><span>${n}</span><span>${Math.round(c / data.length * 100)}%</span></div>
+                <div class="a-row"><span>${esc(n)}</span><span>${Math.round(c / data.length * 100)}%</span></div>
                 <div class="a-bar"><div class="a-fill" style="width:${c / data.length * 100}%; background:var(--accent)"></div></div>
             `).join('');
 
-            const richness = Object.keys(speciesCount).length;
-            const shannon = richness > 0 ? (Math.log(richness) * 0.82 + (data.length / richness) * 0.05).toFixed(2) : '0.00';
-            document.getElementById('c-shannon').innerText = shannon;
+            // Справжній індекс Шеннона–Вінера: H' = -Σ p_i · ln(p_i)
+            let shannon = 0;
+            Object.entries(speciesCount).forEach(([, c]) => {
+                const p = c / data.length;
+                shannon -= p * Math.log(p);
+            });
+            document.getElementById('c-shannon').innerText = shannon.toFixed(2);
 
             const north = data.filter(d => d.lat > 48.5).length;
-            const nP = Math.round(north / data.length * 100) || 50;
+            const nP = data.length ? Math.round(north / data.length * 100) : 0;
             document.getElementById('geo-labels').innerHTML = `<span>Північ: ${nP}%</span><span>Південь: ${100 - nP}%</span>`;
             document.getElementById('geo-n').style.width = nP + '%';
             document.getElementById('geo-s').style.width = (100 - nP) + '%';
